@@ -1,0 +1,28 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Nhắc &amp; Bảo hành</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui;margin:0 auto;max-width:600px;padding:env(safe-area-inset-top) 14px 40px}
+input,textarea,select{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:4px 0}
+input[type=checkbox]{width:auto}
+button{font:inherit;padding:10px 12px;margin:4px 4px 4px 0}
+li,details{list-style:none;border:1px solid #8886;border-radius:10px;padding:10px;margin:8px 0}
+ul{padding:0}small,label{display:block}label span{margin-right:8px}
+img{max-width:100%}pre{white-space:pre-wrap}.warn,.due b{color:#d9480f}
+dialog{width:92%;max-width:560px;max-height:85vh}
+</style></head><body>
+<h1>Nhắc &amp; Bảo hành</h1>
+<textarea id="text" rows="3" placeholder="Nói, gõ hoặc dán câu lệnh"></textarea>
+<button id="say">🎤 Nói</button><button id="asRem">Tạo lịch nhắc</button><button id="asAsset">Tạo bảo hành</button>
+<label>📷 Chụp / chọn ảnh<input id="img" type="file" accept="image/*" multiple></label>
+<button id="clear">Xóa ảnh đang chờ</button>
+<p id="msg" class="warn"></p>
+<h2>Lịch nhắc</h2><button id="all">Xuất tất cả sang Lịch</button><button id="notify">Bật thông báo</button><ul id="rems"></ul>
+<h2>Khách hàng</h2><input id="search" placeholder="Tên, SĐT, hoặc: tháng này ai sắp hết"><button id="ask">🎤 Hỏi</button><div id="assets"></div>
+<h2>Sao lưu</h2><button id="export">Xuất JSON</button><label>Nhập JSON<input id="import" type="file" accept=".json,application/json"></label>
+<dialog id="dlg"><div id="form"></div></dialog>
+<script src="parser.js"></script><script src="app.js"></script>
+</body></html>
