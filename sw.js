@@ -1,4 +1,4 @@
-const CACHE='nbh-v1', SHELL=['./','index.html','parser.js','app.js','manifest.json','icon.png'];
+const CACHE='nbh-v2', SHELL=['./','index.html','parser.js','app.js','style.css','manifest.json','icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 // Có mạng thì lấy bản mới, mất mạng thì dùng cache

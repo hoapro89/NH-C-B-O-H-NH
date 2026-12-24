@@ -51,11 +51,11 @@ function download(name,text,type){
   const a=el('a','',{href:URL.createObjectURL(new Blob([text],{type})),download:name});
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
-const toCalendar=list=>list.length?download('lich-nhac.ics',ics(list),'text/calendar;charset=utf-8'):alert('Không có lịch nào ở tương lai.');
+const toCalendar=list=>list.length?(download('lich-nhac.ics',ics(list),'text/calendar;charset=utf-8'),toast('Đã xuất file lịch')):toast('Không có lịch nào ở tương lai.');
 
 // --- Giọng nói ---
 let rec;
-function listen(input){
+function listen(input,button,after){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   const fail=()=>{$('#msg').textContent='Không dùng được micro ở đây. Chạm vào ô chữ rồi bấm micro trên bàn phím iPhone.';input.focus()};
   if(!SR)return fail();
@@ -63,9 +63,10 @@ function listen(input){
   rec=new SR();rec.lang='vi-VN';rec.interimResults=true;
   rec.onresult=e=>input.value=[...e.results].map(r=>r[0].transcript).join('');
   rec.onerror=fail;
-  rec.onend=()=>{rec=null;input.dispatchEvent(new Event('input'))};
+  rec.onend=()=>{rec=null;button.classList.remove('on');toast('');input.dispatchEvent(new Event('input'));if(input.value)after?.()};
+  button.classList.add('on');
   $('#msg').textContent='Đang nghe… bấm lại để dừng.';
-  try{rec.start()}catch{rec=null;fail()}
+  try{rec.start()}catch{rec=null;button.classList.remove('on');fail()}
 }
 
 // --- Ảnh & OCR ---
@@ -94,11 +95,12 @@ async function pickImages(e){
   $('#msg').textContent='Đang đọc ảnh… lần đầu cần mạng và hơi lâu.';
   try{
     for(const f of files)photos.push(await compress(f));
+    thumbs();
     const text=(await ocr(photos)).trim();
     if(text.length<10)throw Error('blur');
     $('#msg').textContent=`Đã đọc ${photos.length} ảnh. Chọn thêm để gộp, hoặc kiểm tra form.`;
     confirmForm(/bảo hành|serial|s\/n|hóa đơn|model/i.test(text),text);
-  }catch{$('#msg').textContent='Không đọc được chữ. Kiểm tra mạng hoặc chụp lại rõ hơn (bấm Xóa ảnh trước).'}
+  }catch{$('#msg').textContent='Không đọc được chữ. Kiểm tra mạng hoặc chụp lại rõ hơn (bấm ✕ để xóa ảnh mờ).'}
 }
 
 // --- Form xác nhận / sửa ---
@@ -109,7 +111,7 @@ const F={
 function confirmForm(warranty,source,old){
   const kind=warranty?'asset':'rem', data=old||(warranty?parseAsset(source):parseReminder(source));
   const form=$('#form'), get={};
-  form.replaceChildren(el('h2','Kiểm tra trước khi lưu'),el('p',data.warn,{className:'warn'}));
+  form.replaceChildren(el('h2','Kiểm tra trước khi lưu'),el('p',old||source?data.warn:'',{className:'warn'}));
   for(const [key,label,type] of F[kind]){
     const wrap=el('label',label);let i;
     if(type==='select'){
@@ -140,37 +142,80 @@ function confirmForm(warranty,source,old){
       o.assetId=old?.assetId;
       await put('rem',o);
     }
-    photos=[];$('#text').value='';$('#dlg').close();await load();
+    photos=[];thumbs();$('#text').value='';$('#dlg').close();await load();toast(warranty?'Đã lưu bảo hành':'Đã lưu lịch nhắc');
   };
-  form.append(btn('Lưu',save),btn('Hủy',()=>$('#dlg').close()));
+  form.append(act('Lưu',save,'primary'),btn('Hủy',()=>$('#dlg').close()));
   if(!old)form.append(btn(warranty?'Chuyển sang Nhắc việc':'Chuyển sang Bảo hành',()=>confirmForm(!warranty,source)),el('pre',source));
   if(!$('#dlg').open)$('#dlg').showModal();
 }
 
 // --- Danh sách, tra cứu, thông báo ---
 const plain=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/gi,'d').toLowerCase();
+const toast=t=>$('#msg').textContent=t;
+const icon=n=>el('span','',{innerHTML:`<svg><use href="#${n}"/></svg>`}); // chỉ dùng tên icon cố định
+const empty=(n,text)=>{const d=el('div','',{className:'empty'});d.append(icon(n),el('p',text));return d};
+let filter='all', toastTimer;
+new MutationObserver(()=>{clearTimeout(toastTimer);if($('#msg').textContent)toastTimer=setTimeout(()=>toast(''),5000)}).observe($('#msg'),{childList:true});
+const act=(text,fn,cls)=>Object.assign(btn(text,fn),{className:cls||''});
+function status(a){
+  if(!a.expiry)return{k:'none',c:'sub',label:'Chưa rõ hạn',days:''};
+  const n=Math.round((new Date(a.expiry+'T00:00')-new Date().setHours(0,0,0,0))/864e5);
+  if(n<0)return{k:'expired',c:'r',label:'Hết hạn',days:`Quá ${-n} ngày`};
+  if(n<=30)return{k:'soon',c:'o',label:'Sắp hết hạn',days:`Còn ${n} ngày`};
+  return{k:'valid',c:'g',label:'Còn hạn',days:`Còn ${n} ngày`};
+}
+function thumbs(){
+  $('#thumbs').replaceChildren(...photos.map((b,i)=>{
+    const d=el('div','',{className:'thumb'});
+    d.append(el('img','',{src:URL.createObjectURL(b),alt:'Ảnh chờ lưu',onload:e=>URL.revokeObjectURL(e.target.src)}),act('✕',()=>{photos.splice(i,1);thumbs()}));
+    return d;
+  }));
+}
+function zoom(b){
+  const v=$('#view'),img=v.querySelector('img');img.src=URL.createObjectURL(b);
+  v.onclick=()=>v.close();v.onclose=()=>URL.revokeObjectURL(img.src);v.showModal();
+}
 function render(){
-  const R=$('#rems'),A=$('#assets');R.replaceChildren();A.replaceChildren();
+  const R=$('#rems'),A=$('#assets'),names={once:'1 lần',daily:'Mỗi ngày',weekly:'Mỗi tuần',monthly:'Mỗi tháng'};
+  R.replaceChildren();A.replaceChildren();
   for(const r of rems.filter(r=>r.next).sort((a,b)=>a.next-b.next)){
-    const li=el('li'),due=r.next<=Date.now();li.className=due?'due':'';
-    li.append(el('b',r.title),el('small',new Date(r.next).toLocaleString('vi-VN')+' • '+{once:'một lần',daily:'mỗi ngày',weekly:'mỗi tuần',monthly:'mỗi tháng'}[r.rule]));
-    if(due)li.append(btn('Hoàn thành',async()=>{r.next=nextAfter(r,new Date());r.alerted=0;await put('rem',r);load()}),
-      btn('Báo lại 10 phút',async()=>{r.next=Date.now()+6e5;r.alerted=0;await put('rem',r);load()}));
-    li.append(btn('Thêm vào Lịch',()=>toCalendar([r])),btn('Sửa',()=>confirmForm(false,'',r)),
-      btn('Xóa',async()=>{if(confirm('Xóa lịch này?')){await del('rem',r.id);load()}}));
-    R.append(li);
+    const due=r.next<=Date.now(),li=el('li','',{className:due?'due':''}),head=el('div','',{className:'head'}),info=el('div'),row=el('div','',{className:'row'});
+    info.append(el('span',new Date(r.next).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',weekday:'short',day:'2-digit',month:'2-digit'}),{className:'time'}),el('div',r.title),el('span',names[r.rule],{className:'tag'}));
+    const ok=act('',async()=>{
+      if(!due&&!confirm('Chưa đến giờ. Đánh dấu xong lần này?'))return;
+      r.next=nextAfter(r,new Date(Math.max(Date.now(),r.next)));r.alerted=0;await put('rem',r);await load();toast('Đã hoàn thành');
+    },'circle');
+    ok.setAttribute('aria-label','Hoàn thành');ok.append(icon('check'));head.append(info,ok);
+    if(due)row.append(act('Báo lại 10 phút',async()=>{r.next=Date.now()+6e5;r.alerted=0;await put('rem',r);load()}));
+    row.append(act('Lịch',()=>toCalendar([r])),act('Sửa',()=>confirmForm(false,'',r)),
+      act('Xóa',async()=>{if(confirm('Xóa lịch này?')){await del('rem',r.id);await load();toast('Đã xóa')}},'danger'));
+    li.append(head,row);R.append(li);
   }
-  let q=plain($('#search').value).trim(), list=assets;
+  if(!R.children.length)R.append(empty('bell','Chưa có lịch nhắc'));
+
+  let q=plain($('#search').value).trim(),list=assets;
   if(/sap het|thang nay/.test(q))list=assets.filter(a=>a.expiry?.startsWith(ymd(new Date()).slice(0,7)));
   else{q=q.replace(/^(tim )?(ho so )?((anh|chi|khach) )?/,'').replace(/[.?!]+$/,'');list=assets.filter(a=>plain([a.name,a.phone,a.product,a.serial].join(' ')).includes(q))}
-  for(const a of list){
-    const d=el('details');d.append(el('summary',`${a.name} • ${a.product}`));
-    for(const [k,label] of F.asset)d.append(el('p',`${label}: ${a[k]||'—'}`));
-    for(const b of a.photos||[])d.append(el('img','',{src:URL.createObjectURL(b),onload:e=>URL.revokeObjectURL(e.target.src)}));
-    d.append(btn('Nhắc BH vào Lịch',()=>toCalendar(rems.filter(r=>r.assetId===a.id&&r.next))),btn('Sửa',()=>{photos=[];confirmForm(true,'',a)}),
-      btn('Xóa',async()=>{if(!confirm('Xóa hồ sơ và lịch nhắc kèm theo?'))return;for(const r of rems.filter(r=>r.assetId===a.id))await del('rem',r.id);await del('asset',a.id);load()}));
-    A.append(d);
+  $('#chips').replaceChildren(...[['all','Tất cả'],['soon','Sắp hết hạn'],['valid','Còn hạn'],['expired','Hết hạn']].map(([k,n])=>act(n,()=>{filter=k;render()},filter===k?'primary':'')));
+  const vn=d=>d?d.split('-').reverse().join('/'):'—';
+  for(const a of list.filter(a=>filter==='all'||status(a).k===filter)){
+    const st=status(a),card=el('div','',{className:'item'}),head=el('div','',{className:'head'}),info=el('div'),side=el('div'),pics=el('div','',{className:'pics'}),more=el('details'),row=el('div','',{className:'row'});
+    info.append(el('b',a.name),el('div',a.product),el('small',`${vn(a.purchase)} → ${vn(a.expiry)}`));
+    side.append(el('span',st.label,{className:'tag '+st.c}),el('small',st.days));head.append(info,side);
+    for(const b of a.photos||[])pics.append(el('img','',{src:URL.createObjectURL(b),alt:'Ảnh đính kèm',onload:e=>URL.revokeObjectURL(e.target.src),onclick:()=>zoom(b)}));
+    more.append(el('summary','Chi tiết'));
+    for(const [k,label] of [['phone','SĐT'],['model','Model'],['serial','Serial'],['note','Ghi chú']])more.append(el('p',`${label}: ${a[k]||'—'}`));
+    row.append(act('Nhắc vào Lịch',()=>toCalendar(rems.filter(r=>r.assetId===a.id&&r.next))),act('Sửa',()=>{photos=[];thumbs();confirmForm(true,'',a)}),
+      act('Xóa',async()=>{if(!confirm('Xóa hồ sơ và lịch nhắc kèm theo?'))return;for(const r of rems.filter(r=>r.assetId===a.id))await del('rem',r.id);await del('asset',a.id);await load();toast('Đã xóa')},'danger'));
+    more.append(row);card.append(head,pics,more);A.append(card);
   }
+  if(!A.children.length)A.append(empty('shield','Chưa có hồ sơ phù hợp'));
+  stats();
+}
+async function stats(){
+  const used=(await navigator.storage?.estimate?.())?.usage;
+  $('#stats').replaceChildren(el('p',`Lịch nhắc đang chờ: ${rems.filter(r=>r.next).length}`),el('p',`Khách hàng: ${assets.length}`),
+    el('p',`Dung lượng: ${used==null?'không rõ':(used/1048576).toFixed(1)+' MB'}`));
 }
 async function tick(){ // chỉ chạy khi app đang mở
   let changed=false;
@@ -185,7 +230,7 @@ async function tick(){ // chỉ chạy khi app đang mở
 const toURL=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(b)});
 async function backup(){
   const a=await Promise.all(assets.map(async x=>({...x,photos:await Promise.all((x.photos||[]).map(toURL))})));
-  download(`sao-luu-${ymd(new Date())}.json`,JSON.stringify({rem:rems,asset:a}),'application/json');
+  download(`sao-luu-${ymd(new Date())}.json`,JSON.stringify({rem:rems,asset:a}),'application/json');toast('Đã xuất sao lưu');
 }
 async function restore(e){
   try{
@@ -193,7 +238,7 @@ async function restore(e){
     if(!Array.isArray(j.rem)||!Array.isArray(j.asset))throw 0;
     for(const x of j.asset){x.photos=await Promise.all((x.photos||[]).filter(u=>u.startsWith('data:image/')).map(async u=>(await fetch(u)).blob()));await put('asset',x)}
     for(const r of j.rem)await put('rem',r);
-    await load();alert('Đã nhập xong.');
+    await load();toast('Đã nhập sao lưu');
   }catch{alert('File sao lưu không hợp lệ.')}
   e.target.value='';
 }
@@ -203,13 +248,18 @@ open_.onupgradeneeded=()=>['rem','asset'].forEach(n=>open_.result.createObjectSt
 done(open_).then(async d=>{db=d;await load();tick();setInterval(tick,15000)}).catch(()=>$('#msg').textContent='Không mở được bộ nhớ. Đừng dùng chế độ duyệt riêng tư.');
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js');
-$('#say').onclick=()=>listen($('#text'));
+$('#say').onclick=()=>listen($('#text'),$('#say'),()=>confirmForm(/bảo hành|serial|model/i.test($('#text').value),$('#text').value));
+$('#manual').onclick=()=>confirmForm(false,$('#text').value);
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{
+  for(const x of document.querySelectorAll('nav button'))x.classList.toggle('on',x===b);
+  for(const x of document.querySelectorAll('section'))x.hidden=x.id!==b.dataset.tab;
+  scrollTo(0,0);render();
+};
 $('#asRem').onclick=()=>$('#text').value&&confirmForm(false,$('#text').value);
 $('#asAsset').onclick=()=>$('#text').value&&confirmForm(true,$('#text').value);
 $('#img').onchange=pickImages;
-$('#clear').onclick=()=>{photos=[];$('#msg').textContent='Đã xóa ảnh đang chờ.'};
 $('#search').oninput=render;
-$('#ask').onclick=()=>listen($('#search'));
+$('#ask').onclick=()=>listen($('#search'),$('#ask'));
 $('#all').onclick=()=>toCalendar(rems.filter(r=>r.next>Date.now()));
 $('#notify').onclick=async()=>$('#msg').textContent=window.Notification?'Thông báo: '+await Notification.requestPermission():'Hãy thêm app ra màn hình chính trước.';
 $('#export').onclick=backup;
